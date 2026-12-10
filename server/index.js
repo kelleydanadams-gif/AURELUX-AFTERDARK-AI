@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 const app = express();
 const port = process.env.PORT || 3000;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const provider = (process.env.AI_PROVIDER || 'openai-compatible').toLowerCase();
+const ollamaMode = provider === 'ollama';
+const aiUrl = process.env.AI_API_URL || (ollamaMode ? 'http://127.0.0.1:11434/api/chat' : '');
 
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
@@ -35,15 +38,19 @@ Never create, facilitate, sexualize, or normalize sexual content involving minor
 Respect applicable law and the connected provider's terms. If a request is outside available capabilities, explain the limitation and offer a safe alternative.`;
 
 app.get('/api/health', (_req, res) => {
+  const chatConfigured = Boolean(aiUrl && process.env.AI_MODEL && (ollamaMode || process.env.AI_API_KEY));
   res.json({
     service: 'AURELUX AFTERDARK AI',
     status: 'online',
     agent: 'AURELUX AFTERDARK',
-    chatConfigured: Boolean(process.env.AI_API_URL && process.env.AI_API_KEY && process.env.AI_MODEL),
-    imageConfigured: Boolean(process.env.IMAGE_API_URL && process.env.IMAGE_API_KEY),
-    videoConfigured: Boolean(process.env.VIDEO_API_URL && process.env.VIDEO_API_KEY),
+    provider: provider,
+    chatConfigured,
+    imageConfigured: false,
+    videoConfigured: false,
     mediaGenerationEnabled: false,
-    note: 'Media generation stays disabled until provider-specific moderation, age assurance, consent and rights controls are verified.'
+    note: ollamaMode
+      ? 'Ollama mode selected. The Ollama server must be reachable from this backend.'
+      : 'Configure an OpenAI-compatible endpoint. Media generation remains disabled until provider-specific age assurance, moderation, consent and rights controls are verified.'
   });
 });
 
@@ -63,36 +70,46 @@ app.post('/api/chat', async (req, res) => {
     if (error) return res.status(400).json({ error });
   }
 
-  if (!process.env.AI_API_URL || !process.env.AI_API_KEY || !process.env.AI_MODEL) {
-    return res.status(503).json({ error: 'The AURELUX agent is ready, but its AI provider is not configured. Add AI_API_URL, AI_API_KEY and AI_MODEL to the server environment.' });
+  if (!aiUrl || !process.env.AI_MODEL || (!ollamaMode && !process.env.AI_API_KEY)) {
+    return res.status(503).json({
+      error: ollamaMode
+        ? 'Ollama is selected but not configured. Set AI_MODEL and make the Ollama server reachable from this backend.'
+        : 'The AURELUX agent is ready, but no provider is configured. Select Ollama or add AI_API_URL, AI_API_KEY and AI_MODEL.'
+    });
   }
 
   try {
-    const response = await fetch(process.env.AI_API_URL, {
+    const headers = { 'content-type': 'application/json' };
+    if (!ollamaMode) headers.authorization = `Bearer ${process.env.AI_API_KEY}`;
+
+    const payload = ollamaMode
+      ? { model: process.env.AI_MODEL, messages: [{ role: 'system', content: systemPrompt }, ...safeMessages], stream: false }
+      : { model: process.env.AI_MODEL, messages: [{ role: 'system', content: systemPrompt }, ...safeMessages], temperature: 0.8 };
+
+    const response = await fetch(aiUrl, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${process.env.AI_API_KEY}`
-      },
-      body: JSON.stringify({
-        model: process.env.AI_MODEL,
-        messages: [{ role: 'system', content: systemPrompt }, ...safeMessages],
-        temperature: 0.8
-      })
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(90000)
     });
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      return res.status(502).json({ error: data.error?.message || 'The AI provider rejected the request. Check the provider configuration and account limits.' });
+      return res.status(502).json({ error: data.error?.message || data.error || 'The AI provider rejected the request. Check its configuration and model availability.' });
     }
 
-    const reply = data.choices?.[0]?.message?.content || data.output_text || data.message;
+    const reply = ollamaMode
+      ? data.message?.content
+      : (data.choices?.[0]?.message?.content || data.output_text || data.message);
     if (typeof reply !== 'string' || !reply.trim()) {
       return res.status(502).json({ error: 'The AI provider returned no usable text.' });
     }
     return res.json({ reply });
-  } catch {
-    return res.status(502).json({ error: 'Could not reach the configured AI provider.' });
+  } catch (error) {
+    const message = error?.name === 'TimeoutError'
+      ? 'The local AI model took too long to respond. Try a smaller model or increase available compute.'
+      : 'Could not reach the AI provider. For Ollama, confirm it is running and reachable from the backend host.';
+    return res.status(502).json({ error: message });
   }
 });
 

@@ -1,0 +1,9 @@
+{
+  "name": "AURELUX AFTERDARK ENTERTAINMENT",
+  "short_name": "AFTERDARK",
+  "description": "A private creative studio and creator-network preview.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08090f",
+  "theme_color": "#08090f"
+}

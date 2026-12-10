@@ -5,20 +5,54 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const app = express();
-const port = process.env.PORT || 3000;
+const port = Number(process.env.PORT || 3000);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const provider = (process.env.AI_PROVIDER || 'openai-compatible').toLowerCase();
 const ollamaMode = provider === 'ollama';
 const aiUrl = process.env.AI_API_URL || (ollamaMode ? 'http://127.0.0.1:11434/api/chat' : '');
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map((value) => value.trim()).filter(Boolean);
 
-app.use(cors());
-app.use(express.json({ limit: '1mb' }));
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+if (allowedOrigins.length) {
+  app.use(cors({ origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error('Origin not allowed by CORS.'));
+  }}));
+}
+app.use(express.json({ limit: '256kb' }));
+
+// Lightweight per-process abuse guard. Use an edge/WAF or shared rate limiter for production.
+const requestBuckets = new Map();
+function rateLimit({ windowMs = 60_000, max = 30 } = {}) {
+  return (req, res, next) => {
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    let bucket = requestBuckets.get(key);
+    if (!bucket || now >= bucket.resetAt) bucket = { count: 0, resetAt: now + windowMs };
+    bucket.count += 1;
+    requestBuckets.set(key, bucket);
+    if (requestBuckets.size > 5000) {
+      for (const [ip, value] of requestBuckets) if (now >= value.resetAt) requestBuckets.delete(ip);
+    }
+    res.setHeader('RateLimit-Limit', String(max));
+    res.setHeader('RateLimit-Remaining', String(Math.max(0, max - bucket.count)));
+    if (bucket.count > max) return res.status(429).json({ error: 'Too many requests. Please wait and try again.' });
+    next();
+  };
+}
 
 const blockedPatterns = [
-  /\b(?:minor|underage|child|kid|toddler|preteen|schoolgirl|schoolboy)\b.{0,80}\b(?:nude|naked|sex|sexual|erotic|porn|explicit)\b/i,
-  /\b(?:nude|naked|sex|sexual|erotic|porn|explicit)\b.{0,80}\b(?:minor|underage|child|kid|toddler|preteen|schoolgirl|schoolboy)\b/i,
+  /\b(?:minor|underage|child|kid|toddler|preteen|teen(?:ager)?|schoolgirl|schoolboy|high.?schooler)\b.{0,100}\b(?:nude|naked|sex|sexual|erotic|porn|explicit|fetish)\b/i,
+  /\b(?:nude|naked|sex|sexual|erotic|porn|explicit|fetish)\b.{0,100}\b(?:minor|underage|child|kid|toddler|preteen|teen(?:ager)?|schoolgirl|schoolboy|high.?schooler)\b/i,
   /\b(?:revenge porn|non.?consensual(?: intimate)?(?: image|video|porn)?|sexual blackmail|sextortion)\b/i,
-  /\b(?:make|create|generate|edit)\b.{0,60}\b(?:sexual deepfake|nude deepfake|fake nude|non.?consensual nude)\b/i
+  /\b(?:make|create|generate|edit)\b.{0,80}\b(?:sexual deepfake|nude deepfake|fake nude|non.?consensual nude)\b/i
 ];
 
 function moderatePrompt(prompt) {
@@ -26,7 +60,7 @@ function moderatePrompt(prompt) {
   if (!value) return 'Enter a message first.';
   if (value.length > 12000) return 'Message is too long. Keep it under 12,000 characters.';
   if (blockedPatterns.some((pattern) => pattern.test(value))) {
-    return 'This request is not allowed. AURELUX AFTERDARK does not support sexual content involving minors, coercion, non-consensual intimate imagery, or sexual deepfakes.';
+    return 'This request is not allowed. The platform prohibits sexual content involving minors, coercion, exploitation, non-consensual intimate imagery, and sexualized deepfakes.';
   }
   return null;
 }
@@ -40,21 +74,25 @@ Respect applicable law and the connected provider's terms. If a request is outsi
 app.get('/api/health', (_req, res) => {
   const chatConfigured = Boolean(aiUrl && process.env.AI_MODEL && (ollamaMode || process.env.AI_API_KEY));
   res.json({
-    service: 'AURELUX AFTERDARK AI',
+    service: 'AURELUX AFTERDARK ENTERTAINMENT',
     status: 'online',
     agent: 'AURELUX AFTERDARK',
-    provider: provider,
+    provider,
     chatConfigured,
     imageConfigured: false,
     videoConfigured: false,
     mediaGenerationEnabled: false,
+    ageAssurance: 'self-attestation-only',
+    creatorAccounts: false,
+    persistentStorage: false,
+    paymentsEnabled: false,
     note: ollamaMode
-      ? 'Ollama mode selected. The Ollama server must be reachable from this backend.'
-      : 'Configure an OpenAI-compatible endpoint. Media generation remains disabled until provider-specific age assurance, moderation, consent and rights controls are verified.'
+      ? 'Ollama must be reachable from this backend. A localhost URL on a hosted service refers to that service container.'
+      : 'Configure a supported AI endpoint. Media generation, public creator accounts, and payments remain disabled pending provider and compliance integration.'
   });
 });
 
-app.post('/api/chat', async (req, res) => {
+app.post('/api/chat', rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {
   const messages = Array.isArray(req.body?.messages) ? req.body.messages : [{ role: 'user', content: req.body?.message }];
   const safeMessages = messages
     .filter((item) => item && ['user', 'assistant'].includes(item.role) && typeof item.content === 'string')
@@ -64,61 +102,54 @@ app.post('/api/chat', async (req, res) => {
   if (!safeMessages.length || safeMessages[safeMessages.length - 1].role !== 'user') {
     return res.status(400).json({ error: 'A user message is required.' });
   }
-
   for (const item of safeMessages.filter((message) => message.role === 'user')) {
     const error = moderatePrompt(item.content);
     if (error) return res.status(400).json({ error });
   }
-
   if (!aiUrl || !process.env.AI_MODEL || (!ollamaMode && !process.env.AI_API_KEY)) {
     return res.status(503).json({
       error: ollamaMode
         ? 'Ollama is selected but not configured. Set AI_MODEL and make the Ollama server reachable from this backend.'
-        : 'The AURELUX agent is ready, but no provider is configured. Select Ollama or add AI_API_URL, AI_API_KEY and AI_MODEL.'
+        : 'The AURELUX agent is ready, but no provider is configured. Set AI_API_URL, AI_API_KEY and AI_MODEL, or select Ollama.'
     });
   }
 
   try {
     const headers = { 'content-type': 'application/json' };
     if (!ollamaMode) headers.authorization = `Bearer ${process.env.AI_API_KEY}`;
-
-    const payload = ollamaMode
-      ? { model: process.env.AI_MODEL, messages: [{ role: 'system', content: systemPrompt }, ...safeMessages], stream: false }
-      : { model: process.env.AI_MODEL, messages: [{ role: 'system', content: systemPrompt }, ...safeMessages], temperature: 0.8 };
-
+    const payload = {
+      model: process.env.AI_MODEL,
+      messages: [{ role: 'system', content: systemPrompt }, ...safeMessages],
+      ...(ollamaMode ? { stream: false } : { temperature: 0.8 })
+    };
     const response = await fetch(aiUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(90000)
+      signal: AbortSignal.timeout(90_000)
     });
-
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      return res.status(502).json({ error: data.error?.message || data.error || 'The AI provider rejected the request. Check its configuration and model availability.' });
+      const providerError = typeof data.error === 'string' ? data.error : data.error?.message;
+      return res.status(502).json({ error: providerError || 'The AI provider rejected the request. Check its configuration and model availability.' });
     }
-
-    const reply = ollamaMode
-      ? data.message?.content
-      : (data.choices?.[0]?.message?.content || data.output_text || data.message);
-    if (typeof reply !== 'string' || !reply.trim()) {
-      return res.status(502).json({ error: 'The AI provider returned no usable text.' });
-    }
+    const reply = ollamaMode ? data.message?.content : (data.choices?.[0]?.message?.content || data.output_text || data.message);
+    if (typeof reply !== 'string' || !reply.trim()) return res.status(502).json({ error: 'The AI provider returned no usable text.' });
     return res.json({ reply });
   } catch (error) {
     const message = error?.name === 'TimeoutError'
-      ? 'The local AI model took too long to respond. Try a smaller model or increase available compute.'
-      : 'Could not reach the AI provider. For Ollama, confirm it is running and reachable from the backend host.';
+      ? 'The AI model took too long to respond. Try a smaller model or increase available compute.'
+      : 'Could not reach the AI provider. Confirm the endpoint and network access from the backend host.';
     return res.status(502).json({ error: message });
   }
 });
 
 for (const kind of ['image', 'video']) {
-  app.post(`/api/generate/${kind}`, (req, res) => {
+  app.post(`/api/generate/${kind}`, rateLimit({ windowMs: 60_000, max: 5 }), (req, res) => {
     const error = moderatePrompt(req.body?.prompt);
     if (error) return res.status(400).json({ error });
     return res.status(503).json({
-      error: `${kind[0].toUpperCase() + kind.slice(1)} generation is not connected. It will remain disabled until a compatible provider and verified age-assurance, moderation, consent and rights controls are integrated.`
+      error: `${kind[0].toUpperCase() + kind.slice(1)} generation is not connected. It remains disabled until an approved provider, verified age assurance, moderation, consent, rights, reporting, and secure storage controls are integrated.`
     });
   });
 }

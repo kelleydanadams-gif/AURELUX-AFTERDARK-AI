@@ -1,61 +1,90 @@
 # AURELUX AFTERDARK ENTERTAINMENT
 
-A dark, responsive React/Vite web app with an Express API and Capacitor Android wrapper scaffold. The product direction combines an AI creative studio with a creator network.
+A dark, responsive React/Vite web app with an Express API and Capacitor Android wrapper configuration. The product direction combines an AI creative studio with a creator-network experience.
 
-## Current prototype features
-- 18+ self-attestation entry screen (not legal age verification).
+## What works in this build
+
+- Responsive web interface for desktop and mobile.
+- 18+ self-attestation entry screen. This is not formal identity or legal age verification.
 - Discover page with sample creator cards and search.
-- AI Studio chat workspace connected to the existing Express chat endpoint.
+- AI Studio chat workspace connected to the Express API.
 - Video concept and production planner.
-- Creator profile editor and text-only post preview creation.
-- Browser-local library for creator preview drafts.
-- Settings and provider-readiness indicators.
-- Responsive mobile and desktop layout.
+- Creator profile editor and text-only preview post creation.
+- Browser-local library for preview drafts.
+- Platform configuration and provider-readiness indicators.
+- Capacitor configuration for generating an Android project from the web build.
+- API security headers, optional CORS allowlist, request-size limits, and lightweight per-process rate limits.
+- GitHub Actions workflow to build the frontend and check server syntax.
 
-**Important:** Creator profiles and posts currently save in the current browser's local storage only. They are not accounts, not uploaded, not shared with other users, and can be cleared by browser data removal. No real creator registration, authentication, media upload, subscription billing, payment processing, or creator payouts are implemented. Image/video rendering is disabled. This is a development prototype, not a production adult-content service.
+## Important limitations
+
+This remains a development preview, not a production adult-content platform. Creator profiles and posts save in the current browser's local storage only. They are not accounts, not uploaded, not shared with other users, and may be cleared with browser data removal.
+
+The following are not implemented and must not be represented as available:
+- Real registration, login, password reset, roles, or account recovery.
+- Persistent multi-user database, backups, or secure media storage.
+- Verified age assurance or creator identity verification.
+- Moderation vendor integration, human review, reporting/takedown operations, or appeals workflow.
+- Image or video generation.
+- Subscriptions, payments, tax handling, or creator payouts.
+- Production monitoring, security audit, and load/abuse testing.
+
+Do not collect payments or accept intimate media in this prototype.
 
 ## Run locally
-1. Install Node.js 20+.
+
+1. Install Node.js 20 or newer.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env`.
-4. Configure a supported AI provider (see below).
+4. Configure an AI provider if you want chat responses.
 5. Run `npm run dev` for development, or `npm run build` then `npm start` for production.
 
 ## Free-first local AI chat with Ollama
+
 1. Install Ollama from https://ollama.com/ on the same machine that runs the Express backend.
 2. Download a model that fits your hardware, for example `llama3.2:3b`.
 3. Start Ollama and confirm its API is available at `http://127.0.0.1:11434`.
 4. In `.env`, set `AI_PROVIDER=ollama`, `AI_API_URL=http://127.0.0.1:11434/api/chat`, and `AI_MODEL` to the model you downloaded.
 
-Ollama inference uses your computer's CPU/GPU and memory, not a paid API key. If the backend is deployed on Render, `127.0.0.1` points to the Render container, not your personal computer. The local Ollama URL will not work from that hosted container. Do not expose Ollama's unauthenticated API directly to the public internet.
+Ollama inference uses your computer's CPU/GPU and memory, not a paid API key. On Render, `127.0.0.1` points to the Render container, not your personal computer. A free Render instance is not a reliable GPU host. Do not expose Ollama's unauthenticated API directly to the public internet.
 
-For an alternative hosted provider, set `AI_PROVIDER=openai-compatible` and configure `AI_API_URL`, `AI_API_KEY`, and `AI_MODEL`. Check the provider's free-tier limits and adult-content policy; free inference is not guaranteed. Never put provider secrets in frontend code or commit a real `.env` file.
+For an alternative hosted provider, set `AI_PROVIDER=openai-compatible` and configure `AI_API_URL`, `AI_API_KEY`, and `AI_MODEL`. Check the provider's free-tier limits and adult-content policy. Free inference is not guaranteed. Never put provider secrets in frontend code or commit a real `.env` file.
+
+## Deploy to Render
+
+The repository includes `render.yaml`. Connect this GitHub repository in Render and use the Blueprint/deploy flow. The configured service builds with `npm install && npm run build` and starts with `npm start`. After deployment, check `/api/health`.
+
+A successful deploy only means the prototype is hosted. It does not make it production-ready, and the hosted AI chat will remain unavailable until a reachable provider is configured.
+
+## Android build
+
+The Capacitor configuration is included. To generate the native Android project on a computer with Android Studio and the Android SDK installed:
+
+```bash
+npm install
+npm run build
+npx cap add android
+npx cap sync android
+npx cap open android
+```
+
+Build an APK/AAB from Android Studio after reviewing current distribution rules. Adult-content apps may be ineligible for mainstream app stores. The native Android project and signed release package are not generated by this repository commit.
 
 ## Safety and legal launch requirements
-- Restrict the service to adults using jurisdiction-appropriate age assurance. The current age gate is self-attestation only.
+
+- Restrict service access to adults using jurisdiction-appropriate age assurance. The current gate is self-attestation only.
 - Verify creator identity, adult age, content rights, and documented consent for every person depicted.
-- Prohibit sexual content involving minors, coercion, exploitation, trafficking, non-consensual intimate imagery, and sexualized deepfakes of real people.
-- Implement provider-appropriate moderation, reporting, appeals, takedowns, repeat-offender controls, privacy and account security.
+- Prohibit sexual content involving minors or age-ambiguous people, coercion, exploitation, trafficking, sexual blackmail, non-consensual intimate imagery, and sexualized deepfakes of real people.
+- Implement provider-appropriate moderation, reporting, appeals, takedowns, repeat-offender controls, privacy, and account security.
 - Obtain jurisdiction-specific legal review before public launch.
-- Review the payment provider's adult-content rules before attempting subscriptions or payouts.
+- Review hosting, model, payment, and distribution provider rules before connecting those services.
 
-Basic server-side prompt checks are not a substitute for a moderation service or human review.
+The server's basic prompt checks and in-memory rate limit are defense-in-depth only. They are not a moderation service, human review, or production abuse-prevention system.
 
-## Image and video generation
-Image/video generation is intentionally disabled. Integrate only providers/models whose current terms and licenses permit the intended use. Before enabling, add provider-specific moderation, verified age assurance, consent/likeness checks, rights controls, abuse reporting, and secure media storage. Model availability, compute requirements, and provider terms vary.
+## Media generation and monetization
 
-## Android
-The Capacitor wrapper is a development scaffold. Android Studio and the Android SDK are required to build an APK/AAB. Review current distribution rules before publishing; adult-content apps may be ineligible for mainstream app stores.
+Image/video generation and payments are intentionally disabled. Before enabling them, integrate providers whose current terms explicitly permit the intended use, then implement verified age assurance, moderation, consent/likeness and rights checks, reporting/takedown operations, secure storage, and payment-provider approval. Do not bypass provider restrictions.
 
-## Hosting and costs
-Render configuration is included in `render.yaml`. A free-first local prototype is possible, but a reliable public adult platform is not guaranteed to remain free. Age assurance, compliant hosting, secure media storage, moderation, payments, and distribution may incur costs. Do not launch paid memberships or accept intimate media until the necessary services and controls are implemented and reviewed.
+## Costs
 
-## Roadmap before production
-1. Real account registration, login, password reset, secure sessions, and creator/viewer roles.
-2. Persistent database with access controls and backups.
-3. Secure private media storage, upload scanning, rights/consent records, and moderation queue.
-4. Age-assurance provider and jurisdiction controls.
-5. Approved billing and payout provider, tax and creator verification flows.
-6. Provider-approved image/video generation with safety and rights controls.
-7. Security, privacy, accessibility, load, and abuse testing.
-8. Android packaging and distribution review.
+Local development can be started with free tools, but a reliable public adult platform is not guaranteed to remain free. Age assurance, compliant hosting, secure storage, moderation, payment processing, and distribution may incur costs.

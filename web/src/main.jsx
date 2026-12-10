@@ -74,7 +74,7 @@ function App() {
     <main className="workspace">
       <header>
         <div><small>CREATIVE WORKSPACE</small><h1>{tab}</h1></div>
-        <span className={chatReady ? 'status' : 'status pending'}>{chatReady ? 'AGENT CONNECTED' : 'PROVIDER SETUP NEEDED'}</span>
+        <span className={chatReady ? 'status' : 'status pending'}>{chatReady ? 'PROVIDER CONFIGURED' : 'PROVIDER SETUP NEEDED'}</span>
       </header>
 
       {tab === 'Chat' && <section className="panel chat-panel">
@@ -91,7 +91,7 @@ function App() {
           <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }} placeholder="Describe what you want to create…" />
           <button disabled={busy || !prompt.trim()} onClick={send}>{busy ? 'WORKING…' : 'SEND'}</button>
         </div>
-        {!chatReady && <div className="notice">The agent interface is installed, but chat replies require an AI provider. Add AI_API_URL, AI_API_KEY and AI_MODEL to your hosting environment.</div>}
+        {!chatReady && <div className="notice">The agent interface is installed. For free local chat, install Ollama on the same machine as the backend, then configure AI_PROVIDER=ollama and AI_MODEL in the server environment. See the project README.</div>}
         {notice && <div className="notice">{notice}</div>}
       </section>}
 
@@ -113,7 +113,7 @@ function App() {
 
       {tab === 'Gallery' && <section className="panel"><h2>Your creative library</h2><p>Saved creations will appear here after secure storage and a compliant media-generation provider are integrated.</p><div className="empty-state">No creations yet</div></section>}
 
-      {tab === 'Settings' && <section className="panel"><h2>Agent configuration</h2><div className="setting-row"><span>Agent name</span><strong>AURELUX AFTERDARK</strong></div><div className="setting-row"><span>Chat provider</span><strong>{chatReady ? 'Connected' : 'Not configured'}</strong></div><div className="setting-row"><span>Image generation</span><strong>Disabled pending integration</strong></div><div className="setting-row"><span>Video generation</span><strong>Disabled pending integration</strong></div><div className="setting-row"><span>Age assurance</span><strong>Self-attestation only · Upgrade required</strong></div><p>Never add API keys to frontend code. Configure secrets in your hosting provider's environment settings.</p></section>}
+      {tab === 'Settings' && <section className="panel"><h2>Agent configuration</h2><div className="setting-row"><span>Agent name</span><strong>AURELUX AFTERDARK</strong></div><div className="setting-row"><span>Chat provider</span><strong>{chatReady ? (health?.provider === 'ollama' ? 'Ollama configured' : 'Compatible API configured') : 'Not configured'}</strong></div><div className="setting-row"><span>Image generation</span><strong>Disabled pending integration</strong></div><div className="setting-row"><span>Video generation</span><strong>Disabled pending integration</strong></div><div className="setting-row"><span>Age assurance</span><strong>Self-attestation only · Upgrade required</strong></div><p>Never add API keys to frontend code. Configure secrets in your hosting provider's environment settings.</p></section>}
 
       <footer>AURELUX AFTERDARK AI · PRIVATE BY DESIGN · RESPONSIBLE CREATION</footer>
     </main>

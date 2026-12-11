@@ -23,6 +23,14 @@ function App() {
   const [search, setSearch] = useState('');
   const [imagePrompt, setImagePrompt] = useState('');
   const [imageItems, setImageItems] = useState([]);
+  const [videoPrompt, setVideoPrompt] = useState('');
+  const [videoAspect, setVideoAspect] = useState('16:9');
+  const [videoDuration, setVideoDuration] = useState('5');
+  const [videoStyle, setVideoStyle] = useState('Cinematic');
+  const [videoBusy, setVideoBusy] = useState(false);
+  const [videoNotice, setVideoNotice] = useState('');
+  const [videoItems, setVideoItems] = useState([]);
+  const videoInputRef = useRef(null);
   const imageInputRef = useRef(null);
   const bottomRef = useRef(null);
 
@@ -61,6 +69,28 @@ function App() {
       if (item) URL.revokeObjectURL(item.url);
       return current.filter((image) => image.id !== id);
     });
+  }
+
+  async function requestVideo() {
+    if (!videoPrompt.trim() || videoBusy) return;
+    setVideoBusy(true);
+    setVideoNotice('Checking video generation connection…');
+    try {
+      const response = await fetch('/api/generate/video', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: videoPrompt.trim(), aspectRatio: videoAspect, duration: Number(videoDuration), style: videoStyle }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Video generation is not available yet.');
+      if (data.videoUrl) setVideoItems((current) => [{ id: crypto.randomUUID(), url: data.videoUrl, prompt: videoPrompt.trim() }, ...current]);
+      setVideoNotice(data.message || 'Video request submitted.');
+    } catch (error) { setVideoNotice(error.message); }
+    finally { setVideoBusy(false); }
+  }
+
+  function addVideos(event) {
+    const files = Array.from(event.target.files || []).filter((file) => file.type.startsWith('video/'));
+    const additions = files.map((file) => ({ id: crypto.randomUUID(), name: file.name, url: URL.createObjectURL(file), local: true }));
+    setVideoItems((current) => [...additions, ...current]);
+    event.target.value = '';
+    if (files.length) setVideoNotice(`${files.length} video${files.length === 1 ? '' : 's'} added for local preview only.`);
   }
 
   function publishDraft(event) {
@@ -115,7 +145,17 @@ function App() {
         <div className="notice">Privacy: images selected here are previewed locally in your browser. They are not uploaded to AURELUX or shared with other users. Refreshing or closing this page clears this session's image previews.</div>
       </section>}
 
-      {tab === 'Video Planner' && <section className="panel"><h2>Video & animation planner</h2><p>Build a production brief before connecting any video engine.</p><label>Scene concept</label><textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the fictional adult characters, setting, mood, and scene…"/><button onClick={() => setNotice('Video rendering is not connected. This planner can prepare concepts only. A provider that explicitly permits the intended content, moderation, consent checks, and secure media storage are required.')}>CHECK VIDEO READINESS</button>{notice && <div className="notice">{notice}</div>}</section>}
+      {tab === 'Video Planner' && <section className="panel video-studio">
+        <div className="panel-heading"><div><h2>AURELUX Text-to-Video Studio</h2><p>Turn a written scene description into a short video concept.</p></div><span className="status pending">VIDEO ENGINE NOT CONNECTED</span></div>
+        <div className="video-prompt-wrap"><label htmlFor="video-prompt">DESCRIBE YOUR VIDEO</label><textarea id="video-prompt" value={videoPrompt} onChange={(e) => setVideoPrompt(e.target.value)} maxLength={4000} placeholder="Example: A cinematic wide shot of a rain-soaked neon city at night. Reflections shimmer across the street as a vintage car passes slowly. Moody lighting, smooth camera movement, atmospheric film look…"/><div className="prompt-meta"><span>Be specific about subject, setting, action, camera movement, and lighting.</span><span>{videoPrompt.length}/4000</span></div></div>
+        <div className="video-settings"><div><label htmlFor="video-style">VISUAL STYLE</label><select id="video-style" value={videoStyle} onChange={(e) => setVideoStyle(e.target.value)}><option>Cinematic</option><option>Photorealistic</option><option>Animation</option><option>Anime</option><option>Documentary</option><option>Fashion editorial</option><option>Surreal</option></select></div><div><label htmlFor="video-aspect">ASPECT RATIO</label><select id="video-aspect" value={videoAspect} onChange={(e) => setVideoAspect(e.target.value)}><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option><option value="1:1">1:1 · Square</option></select></div><div><label htmlFor="video-duration">CLIP LENGTH</label><select id="video-duration" value={videoDuration} onChange={(e) => setVideoDuration(e.target.value)}><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option></select></div></div>
+        <div className="video-action-row"><button type="button" disabled={!videoPrompt.trim() || videoBusy || !health?.videoConfigured} onClick={requestVideo}>{videoBusy ? 'PREPARING…' : '✧ GENERATE VIDEO'}</button><span>{health?.videoConfigured ? 'Video provider connected' : 'Connect a compatible video API to enable generation'}</span></div>
+        {videoNotice && <div className="notice">{videoNotice}</div>}
+        <div className="video-output"><div className="image-library-head"><div><h2>Video previews</h2><p>Generated results and videos selected from your device.</p></div><button type="button" onClick={() => videoInputRef.current?.click()}>＋ ADD VIDEO</button><input ref={videoInputRef} className="file-input-hidden" type="file" accept="video/*" multiple onChange={addVideos}/></div>
+          {videoItems.length ? <div className="video-grid">{videoItems.map((item) => <article className="video-card" key={item.id}><video src={item.url} controls playsInline/><div><span>{item.name || item.prompt}</span>{item.local && <small>LOCAL PREVIEW</small>}</div></article>)}</div> : <div className="image-empty"><div className="image-empty-icon">▶</div><h3>Your video workspace is ready</h3><p>Generated videos will appear here once a video provider is connected. You can also add existing clips to preview them on this device.</p></div>}
+        </div>
+        <div className="notice">Generation is not active yet. A text-to-video provider, server-side API credentials, provider-specific job handling, and content-safety checks must be connected first. Video generation services may charge per clip; this screen does not submit paid jobs while the provider is disconnected.</div>
+      </section>}
 
       {tab === 'Creator Hub' && <section className="panel"><h2>Creator profile</h2><p>Set up a local preview of your creator identity. This prototype saves only in this browser.</p><form onSubmit={publishDraft}>
         <div className="form-grid"><div><label>Creator display name</label><input value={profile.name} onChange={(e) => setProfile({...profile, name:e.target.value})} placeholder="Your creator name"/></div><div><label>Creator handle</label><input value={profile.handle} onChange={(e) => setProfile({...profile, handle:e.target.value.replace(/^@/, '')})} placeholder="yourhandle"/></div></div>
@@ -130,7 +170,7 @@ function App() {
 
       {tab === 'My Library' && <section className="panel"><h2>My local library</h2><p>Concept previews saved in this browser.</p>{posts.length ? <div className="post-grid">{posts.map((post) => <article className="post-card" key={post.id}><div className="art-tile"><span>{post.category.toUpperCase()}</span><strong>{post.title}</strong><small>YOUR PREVIEW</small></div><div className="post-copy"><h3>{post.title}</h3><p>{post.description}</p><button className="quiet" onClick={() => setPosts(posts.filter((p) => p.id !== post.id))}>DELETE LOCAL PREVIEW</button></div></article>)}</div> : <div className="empty-state">No saved previews yet. Create one in Creator Hub.</div>}</section>}
 
-      {tab === 'Settings' && <section className="panel"><h2>Platform configuration</h2><div className="setting-row"><span>Product</span><strong>AURELUX AFTERDARK ENTERTAINMENT</strong></div><div className="setting-row"><span>AI chat</span><strong>{chatReady ? 'Provider configured' : 'Not configured'}</strong></div><div className="setting-row"><span>Image generation</span><strong>Not connected · Image Studio supports local previews</strong></div><div className="setting-row"><span>Video generation</span><strong>Not connected</strong></div><div className="setting-row"><span>Creator profiles</span><strong>Local prototype only</strong></div><div className="setting-row"><span>Payments & payouts</span><strong>Not connected</strong></div><div className="setting-row"><span>Age assurance</span><strong>Self-attestation only · Not launch-ready</strong></div><div className="setting-row"><span>Storage</span><strong>Browser local storage for previews</strong></div><p>Never place API keys in frontend code. Public launch requires secure accounts, compliant age assurance, moderation, reporting/takedown, rights and consent checks, secure storage, and approved payment providers.</p></section>}
+      {tab === 'Settings' && <section className="panel"><h2>Platform configuration</h2><div className="setting-row"><span>Product</span><strong>AURELUX AFTERDARK ENTERTAINMENT</strong></div><div className="setting-row"><span>AI chat</span><strong>{chatReady ? 'Provider configured' : 'Not configured'}</strong></div><div className="setting-row"><span>Image generation</span><strong>Not connected · Image Studio supports local previews</strong></div><div className="setting-row"><span>Video generation</span><strong>{health?.videoConfigured ? 'Provider configured' : 'Not connected · Text-to-video workspace available'}</strong></div><div className="setting-row"><span>Creator profiles</span><strong>Local prototype only</strong></div><div className="setting-row"><span>Payments & payouts</span><strong>Not connected</strong></div><div className="setting-row"><span>Age assurance</span><strong>Self-attestation only · Not launch-ready</strong></div><div className="setting-row"><span>Storage</span><strong>Browser local storage for previews</strong></div><p>Never place API keys in frontend code. Public launch requires secure accounts, compliant age assurance, moderation, reporting/takedown, rights and consent checks, secure storage, and approved payment providers.</p></section>}
       <footer>AURELUX AFTERDARK ENTERTAINMENT · PRIVATE DEVELOPMENT PREVIEW · 18+</footer>
     </main>
   </div>;

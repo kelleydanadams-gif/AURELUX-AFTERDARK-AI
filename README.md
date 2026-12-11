@@ -25,7 +25,8 @@ The following are not implemented and must not be represented as available:
 - Persistent multi-user database, backups, or secure media storage.
 - Verified age assurance or creator identity verification.
 - Moderation vendor integration, human review, reporting/takedown operations, or appeals workflow.
-- Video generation. Image generation has an optional Gemini API integration but is disabled by default to prevent unexpected charges.
+- Text-to-image generation through the free, rate-limited Pollinations Classic API (one image about every 45 seconds per shared server IP; images include a small provider logo).
+- Video generation is not connected.
 - Subscriptions, payments, tax handling, or creator payouts.
 - Production monitoring, security audit, and load/abuse testing.
 
@@ -83,7 +84,7 @@ The server's basic prompt checks and in-memory rate limit are defense-in-depth o
 
 ## Image generation, video generation, and monetization
 
-Text-to-image generation can be enabled with the Gemini Developer API, but is intentionally disabled by default because the supported image model is not included in Google's free API tier. To explicitly enable it, configure `IMAGE_GENERATION_ENABLED=true` and `IMAGE_MODEL=gemini-3.1-flash-lite-image` in the server environment. The existing `AI_API_KEY` is used server-side; never expose it in frontend code. Check current model pricing before enabling: https://ai.google.dev/gemini-api/docs/pricing. Video generation and payments remain disabled. Before enabling them, integrate providers whose current terms explicitly permit the intended use, then implement verified age assurance, moderation, consent/likeness and rights checks, reporting/takedown operations, secure storage, and payment-provider approval. Do not bypass provider restrictions.
+Text-to-image uses Pollinations Classic through a server-side proxy. It requires no API key, account, or payment setup, but the free service is best-effort and rate-limited to one image about every 45 seconds per source IP. Because AURELUX proxies requests from its server, visitors may share that limit. Generated images are up to 768 × 768 pixels and include a small Pollinations logo. Video generation and payments remain disabled. Before adding other media or monetization providers, verify that their current terms permit the intended use and implement verified age assurance, moderation, consent/likeness and rights checks, reporting/takedown operations, secure storage, and payment-provider approval. Do not bypass provider restrictions.
 
 ## Costs
 

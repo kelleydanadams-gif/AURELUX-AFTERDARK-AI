@@ -26,7 +26,7 @@ The following are not implemented and must not be represented as available:
 - Verified age assurance or creator identity verification.
 - Moderation vendor integration, human review, reporting/takedown operations, or appeals workflow.
 - Text-to-image generation through the free, rate-limited Pollinations Classic API (one image about every 45 seconds per shared server IP; images include a small provider logo).
-- Video generation is not connected.
+- Free prompt-to-motion video creator: creates one AI image and renders a cinematic pan/zoom WebM locally in the browser. This is an animated still, not a full text-to-video diffusion model.
 - Subscriptions, payments, tax handling, or creator payouts.
 - Production monitoring, security audit, and load/abuse testing.
 

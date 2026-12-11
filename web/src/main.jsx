@@ -21,6 +21,9 @@ function App() {
   const [posts, setPosts] = useState(() => readStore('afterdark-posts', []));
   const [draft, setDraft] = useState({ title: '', category: 'Editorial', description: '' });
   const [search, setSearch] = useState('');
+  const [imagePrompt, setImagePrompt] = useState('');
+  const [imageItems, setImageItems] = useState([]);
+  const imageInputRef = useRef(null);
   const bottomRef = useRef(null);
 
   useEffect(() => {
@@ -44,6 +47,22 @@ function App() {
     finally { setBusy(false); }
   }
 
+  function addImages(event) {
+    const files = Array.from(event.target.files || []).filter((file) => file.type.startsWith('image/'));
+    const additions = files.map((file) => ({ id: crypto.randomUUID(), name: file.name, url: URL.createObjectURL(file) }));
+    setImageItems((current) => [...additions, ...current]);
+    event.target.value = '';
+    if (files.length) setNotice(`${files.length} image${files.length === 1 ? '' : 's'} added to this session. Images stay in this browser and are not uploaded.`);
+  }
+
+  function removeImage(id) {
+    setImageItems((current) => {
+      const item = current.find((image) => image.id === id);
+      if (item) URL.revokeObjectURL(item.url);
+      return current.filter((image) => image.id !== id);
+    });
+  }
+
   function publishDraft(event) {
     event.preventDefault();
     if (!profile.name.trim() || !profile.handle.trim() || !draft.title.trim() || !draft.description.trim()) {
@@ -62,7 +81,7 @@ function App() {
     <small>Do not continue if you are under 18. Prohibited content includes sexual content involving minors, coercion, exploitation, non-consensual intimate imagery, and sexualized deepfakes. Public adult access requires compliant age assurance and moderation.</small>
   </main>;
 
-  const tabs = ['Discover', 'AI Studio', 'Video Planner', 'Creator Hub', 'My Library', 'Settings'];
+  const tabs = ['Discover', 'AI Studio', 'Image Studio', 'Video Planner', 'Creator Hub', 'My Library', 'Settings'];
   const chatReady = Boolean(health?.chatConfigured);
   const allPosts = [...posts, ...seedPosts].filter((p) => [p.title, p.creator, p.category, p.description].join(' ').toLowerCase().includes(search.toLowerCase()));
 
@@ -88,6 +107,14 @@ function App() {
         {notice && <div className="notice">{notice}</div>}
       </section>}
 
+      {tab === 'Image Studio' && <section className="panel image-studio">
+        <div className="panel-heading"><div><h2>AURELUX Image Studio</h2><p>Bring images into your workspace and view them in a private visual library.</p></div><span className="online-dot">● LOCAL</span></div>
+        <div className="image-prompt-panel"><label htmlFor="image-prompt">IMAGE GENERATION PROMPT</label><textarea id="image-prompt" value={imagePrompt} onChange={(e) => setImagePrompt(e.target.value)} placeholder="Describe the image you want to create: subject, setting, lighting, style, composition…"/><button type="button" disabled>IMAGE GENERATION NOT CONNECTED</button><p className="image-note">Your prompt is ready to use, but automatic image generation still needs a compatible image model and provider connection. No generation charge will be made from this screen.</p></div>
+        <div className="image-library-head"><div><h2>Your images</h2><p>Upload from your device to display images here.</p></div><button type="button" onClick={() => imageInputRef.current?.click()}>＋ ADD IMAGES</button><input ref={imageInputRef} className="file-input-hidden" type="file" accept="image/*" multiple onChange={addImages}/></div>
+        {imageItems.length ? <div className="image-grid">{imageItems.map((item) => <article className="image-card" key={item.id}><img src={item.url} alt={item.name}/><div><span title={item.name}>{item.name}</span><button type="button" className="quiet" onClick={() => removeImage(item.id)}>REMOVE</button></div></article>)}</div> : <div className="image-empty"><div className="image-empty-icon">✧</div><h3>Your image workspace is ready</h3><p>Add images from your phone or computer. They'll appear here for viewing during this session.</p><button type="button" onClick={() => imageInputRef.current?.click()}>CHOOSE IMAGES</button></div>}
+        <div className="notice">Privacy: images selected here are previewed locally in your browser. They are not uploaded to AURELUX or shared with other users. Refreshing or closing this page clears this session's image previews.</div>
+      </section>}
+
       {tab === 'Video Planner' && <section className="panel"><h2>Video & animation planner</h2><p>Build a production brief before connecting any video engine.</p><label>Scene concept</label><textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the fictional adult characters, setting, mood, and scene…"/><button onClick={() => setNotice('Video rendering is not connected. This planner can prepare concepts only. A provider that explicitly permits the intended content, moderation, consent checks, and secure media storage are required.')}>CHECK VIDEO READINESS</button>{notice && <div className="notice">{notice}</div>}</section>}
 
       {tab === 'Creator Hub' && <section className="panel"><h2>Creator profile</h2><p>Set up a local preview of your creator identity. This prototype saves only in this browser.</p><form onSubmit={publishDraft}>
@@ -103,7 +130,7 @@ function App() {
 
       {tab === 'My Library' && <section className="panel"><h2>My local library</h2><p>Concept previews saved in this browser.</p>{posts.length ? <div className="post-grid">{posts.map((post) => <article className="post-card" key={post.id}><div className="art-tile"><span>{post.category.toUpperCase()}</span><strong>{post.title}</strong><small>YOUR PREVIEW</small></div><div className="post-copy"><h3>{post.title}</h3><p>{post.description}</p><button className="quiet" onClick={() => setPosts(posts.filter((p) => p.id !== post.id))}>DELETE LOCAL PREVIEW</button></div></article>)}</div> : <div className="empty-state">No saved previews yet. Create one in Creator Hub.</div>}</section>}
 
-      {tab === 'Settings' && <section className="panel"><h2>Platform configuration</h2><div className="setting-row"><span>Product</span><strong>AURELUX AFTERDARK ENTERTAINMENT</strong></div><div className="setting-row"><span>AI chat</span><strong>{chatReady ? 'Provider configured' : 'Not configured'}</strong></div><div className="setting-row"><span>Image/video generation</span><strong>Not connected</strong></div><div className="setting-row"><span>Creator profiles</span><strong>Local prototype only</strong></div><div className="setting-row"><span>Payments & payouts</span><strong>Not connected</strong></div><div className="setting-row"><span>Age assurance</span><strong>Self-attestation only · Not launch-ready</strong></div><div className="setting-row"><span>Storage</span><strong>Browser local storage for previews</strong></div><p>Never place API keys in frontend code. Public launch requires secure accounts, compliant age assurance, moderation, reporting/takedown, rights and consent checks, secure storage, and approved payment providers.</p></section>}
+      {tab === 'Settings' && <section className="panel"><h2>Platform configuration</h2><div className="setting-row"><span>Product</span><strong>AURELUX AFTERDARK ENTERTAINMENT</strong></div><div className="setting-row"><span>AI chat</span><strong>{chatReady ? 'Provider configured' : 'Not configured'}</strong></div><div className="setting-row"><span>Image generation</span><strong>Not connected · Image Studio supports local previews</strong></div><div className="setting-row"><span>Video generation</span><strong>Not connected</strong></div><div className="setting-row"><span>Creator profiles</span><strong>Local prototype only</strong></div><div className="setting-row"><span>Payments & payouts</span><strong>Not connected</strong></div><div className="setting-row"><span>Age assurance</span><strong>Self-attestation only · Not launch-ready</strong></div><div className="setting-row"><span>Storage</span><strong>Browser local storage for previews</strong></div><p>Never place API keys in frontend code. Public launch requires secure accounts, compliant age assurance, moderation, reporting/takedown, rights and consent checks, secure storage, and approved payment providers.</p></section>}
       <footer>AURELUX AFTERDARK ENTERTAINMENT · PRIVATE DEVELOPMENT PREVIEW · 18+</footer>
     </main>
   </div>;

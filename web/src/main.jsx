@@ -91,16 +91,77 @@ function App() {
 
   async function requestVideo() {
     if (!videoPrompt.trim() || videoBusy) return;
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+      setVideoNotice('This browser does not support in-browser video export. Try Chrome or another recent browser.');
+      return;
+    }
     setVideoBusy(true);
-    setVideoNotice('Checking video generation connection…');
+    setVideoNotice('Step 1 of 2 · Creating an AI image from your prompt…');
+    let stream;
     try {
-      const response = await fetch('/api/generate/video', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: videoPrompt.trim(), aspectRatio: videoAspect, duration: Number(videoDuration), style: videoStyle }) });
+      const response = await fetch('/api/generate/image', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          prompt: `Create a single highly detailed ${videoStyle.toLowerCase()} cinematic keyframe for this video scene. Strong composition, rich atmosphere, clear subject. Scene: ${videoPrompt.trim()}`,
+          aspectRatio: videoAspect
+        })
+      });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Video generation is not available yet.');
-      if (data.videoUrl) setVideoItems((current) => [{ id: crypto.randomUUID(), url: data.videoUrl, prompt: videoPrompt.trim() }, ...current]);
-      setVideoNotice(data.message || 'Video request submitted.');
-    } catch (error) { setVideoNotice(error.message); }
-    finally { setVideoBusy(false); }
+      if (!response.ok) throw new Error(data.error || 'The free image service could not create the video scene.');
+      if (!data.imageData) throw new Error('The image service returned no image. Please try again.');
+      const image = new Image();
+      image.src = data.imageData;
+      await image.decode();
+
+      setVideoNotice('Step 2 of 2 · Animating the camera and rendering your video…');
+      const dimensions = videoAspect === '9:16' ? [405, 720] : videoAspect === '1:1' ? [512, 512] : [720, 405];
+      const [width, height] = dimensions;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Your browser could not start the video renderer.');
+      stream = canvas.captureStream(24);
+      const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks = [];
+      const finished = new Promise((resolve, reject) => {
+        recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
+        recorder.onerror = () => reject(new Error('The browser could not finish rendering this video.'));
+        recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || 'video/webm' }));
+      });
+      recorder.start();
+      const durationMs = Number(videoDuration) * 1000;
+      const started = performance.now();
+      await new Promise((resolve) => {
+        const draw = (now) => {
+          const progress = Math.min((now - started) / durationMs, 1);
+          const zoom = 1.02 + progress * 0.13;
+          const scale = Math.max(width / image.width, height / image.height) * zoom;
+          const drawWidth = image.width * scale;
+          const drawHeight = image.height * scale;
+          const driftX = Math.sin(progress * Math.PI) * width * 0.025;
+          const driftY = Math.cos(progress * Math.PI) * height * 0.012;
+          context.fillStyle = '#08070b';
+          context.fillRect(0, 0, width, height);
+          context.drawImage(image, (width - drawWidth) / 2 + driftX, (height - drawHeight) / 2 + driftY, drawWidth, drawHeight);
+          if (progress < 1) requestAnimationFrame(draw);
+          else { recorder.stop(); resolve(); }
+        };
+        requestAnimationFrame(draw);
+      });
+      const blob = await finished;
+      if (!blob.size) throw new Error('The video export was empty. Please try again.');
+      const url = URL.createObjectURL(blob);
+      setVideoItems((current) => [{ id: crypto.randomUUID(), url, prompt: videoPrompt.trim(), generatedMotion: true, name: 'AI motion video' }, ...current]);
+      setVideoNotice('Your video is ready. Play it below or download the WebM file. This free mode animates an AI-generated scene with cinematic camera movement; it is not a full motion-diffusion video model.');
+    } catch (error) {
+      setVideoNotice(error.message || 'Video creation failed. Please try again.');
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+      setVideoBusy(false);
+    }
   }
 
   function addVideos(event) {
@@ -164,15 +225,15 @@ function App() {
       </section>}
 
       {tab === 'Video Planner' && <section className="panel video-studio">
-        <div className="panel-heading"><div><h2>AURELUX Text-to-Video Studio</h2><p>Turn a written scene description into a short video concept.</p></div><span className="status pending">VIDEO ENGINE NOT CONNECTED</span></div>
+        <div className="panel-heading"><div><h2>AURELUX Text-to-Video Studio</h2><p>Create a short motion video from a text prompt using a free AI-generated scene and cinematic camera animation.</p></div><span className="status">FREE VIDEO CREATOR</span></div>
         <div className="video-prompt-wrap"><label htmlFor="video-prompt">DESCRIBE YOUR VIDEO</label><textarea id="video-prompt" value={videoPrompt} onChange={(e) => setVideoPrompt(e.target.value)} maxLength={4000} placeholder="Example: A cinematic wide shot of a rain-soaked neon city at night. Reflections shimmer across the street as a vintage car passes slowly. Moody lighting, smooth camera movement, atmospheric film look…"/><div className="prompt-meta"><span>Be specific about subject, setting, action, camera movement, and lighting.</span><span>{videoPrompt.length}/4000</span></div></div>
         <div className="video-settings"><div><label htmlFor="video-style">VISUAL STYLE</label><select id="video-style" value={videoStyle} onChange={(e) => setVideoStyle(e.target.value)}><option>Cinematic</option><option>Photorealistic</option><option>Animation</option><option>Anime</option><option>Documentary</option><option>Fashion editorial</option><option>Surreal</option></select></div><div><label htmlFor="video-aspect">ASPECT RATIO</label><select id="video-aspect" value={videoAspect} onChange={(e) => setVideoAspect(e.target.value)}><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option><option value="1:1">1:1 · Square</option></select></div><div><label htmlFor="video-duration">CLIP LENGTH</label><select id="video-duration" value={videoDuration} onChange={(e) => setVideoDuration(e.target.value)}><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option></select></div></div>
-        <div className="video-action-row"><button type="button" disabled={!videoPrompt.trim() || videoBusy || !health?.videoConfigured} onClick={requestVideo}>{videoBusy ? 'PREPARING…' : '✧ GENERATE VIDEO'}</button><span>{health?.videoConfigured ? 'Video provider connected' : 'Connect a compatible video API to enable generation'}</span></div>
+        <div className="video-action-row"><button type="button" disabled={!videoPrompt.trim() || videoBusy} onClick={requestVideo}>{videoBusy ? 'CREATING VIDEO…' : '✧ CREATE FREE VIDEO'}</button><span>Free mode · no video API key or paid video job</span></div>
         {videoNotice && <div className="notice">{videoNotice}</div>}
         <div className="video-output"><div className="image-library-head"><div><h2>Video previews</h2><p>Generated results and videos selected from your device.</p></div><button type="button" onClick={() => videoInputRef.current?.click()}>＋ ADD VIDEO</button><input ref={videoInputRef} className="file-input-hidden" type="file" accept="video/*" multiple onChange={addVideos}/></div>
-          {videoItems.length ? <div className="video-grid">{videoItems.map((item) => <article className="video-card" key={item.id}><video src={item.url} controls playsInline/><div><span>{item.name || item.prompt}</span>{item.local && <small>LOCAL PREVIEW</small>}</div></article>)}</div> : <div className="image-empty"><div className="image-empty-icon">▶</div><h3>Your video workspace is ready</h3><p>Generated videos will appear here once a video provider is connected. You can also add existing clips to preview them on this device.</p></div>}
+          {videoItems.length ? <div className="video-grid">{videoItems.map((item) => <article className="video-card" key={item.id}><video src={item.url} controls playsInline/><div><span>{item.name || item.prompt}</span>{item.generatedMotion && <><small>AI IMAGE + CAMERA MOTION</small><a className="quiet download-link" href={item.url} download="aurelux-motion-video.webm">DOWNLOAD VIDEO</a></>}{item.local && <small>LOCAL PREVIEW</small>}</div></article>)}</div> : <div className="image-empty"><div className="image-empty-icon">▶</div><h3>Your video workspace is ready</h3><p>Your generated motion videos will appear here. You can also add existing clips to preview them on this device.</p></div>}
         </div>
-        <div className="notice">Generation is not active yet. A text-to-video provider, server-side API credentials, provider-specific job handling, and content-safety checks must be connected first. Video generation services may charge per clip; this screen does not submit paid jobs while the provider is disconnected.</div>
+        <div className="notice">Free creator mode uses one AI-generated image and animates it with a slow cinematic zoom and camera drift, then exports a WebM video in your browser. It does not generate new motion between frames like paid text-to-video models. The image provider’s free-use limits still apply; rendering happens on your device.</div>
       </section>}
 
       {tab === 'Creator Hub' && <section className="panel"><h2>Creator profile</h2><p>Set up a local preview of your creator identity. This prototype saves only in this browser.</p><form onSubmit={publishDraft}>

@@ -22,6 +22,9 @@ function App() {
   const [draft, setDraft] = useState({ title: '', category: 'Editorial', description: '' });
   const [search, setSearch] = useState('');
   const [imagePrompt, setImagePrompt] = useState('');
+  const [imageAspect, setImageAspect] = useState('1:1');
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageNotice, setImageNotice] = useState('');
   const [imageItems, setImageItems] = useState([]);
   const [videoPrompt, setVideoPrompt] = useState('');
   const [videoAspect, setVideoAspect] = useState('16:9');
@@ -53,6 +56,21 @@ function App() {
       setMessages([...next, { role: 'assistant', content: data.reply }]);
     } catch (error) { setNotice(error.message); }
     finally { setBusy(false); }
+  }
+
+  async function generateImage() {
+    if (!imagePrompt.trim() || imageBusy) return;
+    setImageBusy(true);
+    setImageNotice('Generating your image…');
+    try {
+      const response = await fetch('/api/generate/image', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: imagePrompt.trim(), aspectRatio: imageAspect }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Image generation could not be completed.');
+      if (!data.imageData) throw new Error('The image provider returned no image.');
+      setImageItems((current) => [{ id: crypto.randomUUID(), name: imagePrompt.trim(), url: data.imageData, generated: true }, ...current]);
+      setImageNotice('Image generated successfully. It is displayed in your session gallery.');
+    } catch (error) { setImageNotice(error.message); }
+    finally { setImageBusy(false); }
   }
 
   function addImages(event) {
@@ -138,10 +156,10 @@ function App() {
       </section>}
 
       {tab === 'Image Studio' && <section className="panel image-studio">
-        <div className="panel-heading"><div><h2>AURELUX Image Studio</h2><p>Bring images into your workspace and view them in a private visual library.</p></div><span className="online-dot">● LOCAL</span></div>
-        <div className="image-prompt-panel"><label htmlFor="image-prompt">IMAGE GENERATION PROMPT</label><textarea id="image-prompt" value={imagePrompt} onChange={(e) => setImagePrompt(e.target.value)} placeholder="Describe the image you want to create: subject, setting, lighting, style, composition…"/><button type="button" disabled>IMAGE GENERATION NOT CONNECTED</button><p className="image-note">Your prompt is ready to use, but automatic image generation still needs a compatible image model and provider connection. No generation charge will be made from this screen.</p></div>
+        <div className="panel-heading"><div><h2>AURELUX Image Studio</h2><p>Create images from text prompts and keep the results in your private session gallery.</p></div><span className={health?.imageConfigured ? 'status' : 'status pending'}>{health?.imageConfigured ? 'IMAGE ENGINE READY' : 'IMAGE ENGINE OFF'}</span></div>
+        <div className="image-prompt-panel"><label htmlFor="image-prompt">DESCRIBE THE IMAGE YOU WANT</label><textarea id="image-prompt" maxLength={4000} value={imagePrompt} onChange={(e) => setImagePrompt(e.target.value)} placeholder="Describe the subject, environment, lighting, mood, camera angle, colors, and visual style…"/><div className="image-controls"><div><label htmlFor="image-aspect">IMAGE SHAPE</label><select id="image-aspect" value={imageAspect} onChange={(e) => setImageAspect(e.target.value)}><option value="1:1">1:1 · Square</option><option value="3:2">3:2 · Landscape</option><option value="2:3">2:3 · Portrait</option><option value="16:9">16:9 · Wide</option><option value="9:16">9:16 · Vertical</option><option value="4:3">4:3 · Classic</option><option value="3:4">3:4 · Portrait</option></select></div><button type="button" disabled={!imagePrompt.trim() || imageBusy || !health?.imageConfigured} onClick={generateImage}>{imageBusy ? 'GENERATING…' : '✧ GENERATE IMAGE'}</button></div><p className="image-note">{health?.imageConfigured ? 'Generation is enabled. Google may charge for each image according to your API billing and model rates.' : 'Image generation is safely disabled. To enable it, add IMAGE_GENERATION_ENABLED=true and IMAGE_MODEL=gemini-3.1-flash-lite-image in Vercel. The server uses your existing AI_API_KEY. Do not enable this unless you accept possible per-image charges.'}</p>{imageNotice && <div className="notice">{imageNotice}</div>}</div>
         <div className="image-library-head"><div><h2>Your images</h2><p>Upload from your device to display images here.</p></div><button type="button" onClick={() => imageInputRef.current?.click()}>＋ ADD IMAGES</button><input ref={imageInputRef} className="file-input-hidden" type="file" accept="image/*" multiple onChange={addImages}/></div>
-        {imageItems.length ? <div className="image-grid">{imageItems.map((item) => <article className="image-card" key={item.id}><img src={item.url} alt={item.name}/><div><span title={item.name}>{item.name}</span><button type="button" className="quiet" onClick={() => removeImage(item.id)}>REMOVE</button></div></article>)}</div> : <div className="image-empty"><div className="image-empty-icon">✧</div><h3>Your image workspace is ready</h3><p>Add images from your phone or computer. They'll appear here for viewing during this session.</p><button type="button" onClick={() => imageInputRef.current?.click()}>CHOOSE IMAGES</button></div>}
+        {imageItems.length ? <div className="image-grid">{imageItems.map((item) => <article className="image-card" key={item.id}><img src={item.url} alt={item.name}/><div><span title={item.name}>{item.name}</span><div className="image-card-actions">{item.generated && <small>AI GENERATED</small>}<button type="button" className="quiet" onClick={() => removeImage(item.id)}>REMOVE</button></div></div></article>)}</div> : <div className="image-empty"><div className="image-empty-icon">✧</div><h3>Your image workspace is ready</h3><p>Add images from your phone or computer. They'll appear here for viewing during this session.</p><button type="button" onClick={() => imageInputRef.current?.click()}>CHOOSE IMAGES</button></div>}
         <div className="notice">Privacy: images selected here are previewed locally in your browser. They are not uploaded to AURELUX or shared with other users. Refreshing or closing this page clears this session's image previews.</div>
       </section>}
 
@@ -170,7 +188,7 @@ function App() {
 
       {tab === 'My Library' && <section className="panel"><h2>My local library</h2><p>Concept previews saved in this browser.</p>{posts.length ? <div className="post-grid">{posts.map((post) => <article className="post-card" key={post.id}><div className="art-tile"><span>{post.category.toUpperCase()}</span><strong>{post.title}</strong><small>YOUR PREVIEW</small></div><div className="post-copy"><h3>{post.title}</h3><p>{post.description}</p><button className="quiet" onClick={() => setPosts(posts.filter((p) => p.id !== post.id))}>DELETE LOCAL PREVIEW</button></div></article>)}</div> : <div className="empty-state">No saved previews yet. Create one in Creator Hub.</div>}</section>}
 
-      {tab === 'Settings' && <section className="panel"><h2>Platform configuration</h2><div className="setting-row"><span>Product</span><strong>AURELUX AFTERDARK ENTERTAINMENT</strong></div><div className="setting-row"><span>AI chat</span><strong>{chatReady ? 'Provider configured' : 'Not configured'}</strong></div><div className="setting-row"><span>Image generation</span><strong>Not connected · Image Studio supports local previews</strong></div><div className="setting-row"><span>Video generation</span><strong>{health?.videoConfigured ? 'Provider configured' : 'Not connected · Text-to-video workspace available'}</strong></div><div className="setting-row"><span>Creator profiles</span><strong>Local prototype only</strong></div><div className="setting-row"><span>Payments & payouts</span><strong>Not connected</strong></div><div className="setting-row"><span>Age assurance</span><strong>Self-attestation only · Not launch-ready</strong></div><div className="setting-row"><span>Storage</span><strong>Browser local storage for previews</strong></div><p>Never place API keys in frontend code. Public launch requires secure accounts, compliant age assurance, moderation, reporting/takedown, rights and consent checks, secure storage, and approved payment providers.</p></section>}
+      {tab === 'Settings' && <section className="panel"><h2>Platform configuration</h2><div className="setting-row"><span>Product</span><strong>AURELUX AFTERDARK ENTERTAINMENT</strong></div><div className="setting-row"><span>AI chat</span><strong>{chatReady ? 'Provider configured' : 'Not configured'}</strong></div><div className="setting-row"><span>Image generation</span><strong>{health?.imageConfigured ? 'Connected · per-image charges may apply' : 'Disabled by default · optional Gemini image API'}</strong></div><div className="setting-row"><span>Video generation</span><strong>{health?.videoConfigured ? 'Provider configured' : 'Not connected · Text-to-video workspace available'}</strong></div><div className="setting-row"><span>Creator profiles</span><strong>Local prototype only</strong></div><div className="setting-row"><span>Payments & payouts</span><strong>Not connected</strong></div><div className="setting-row"><span>Age assurance</span><strong>Self-attestation only · Not launch-ready</strong></div><div className="setting-row"><span>Storage</span><strong>Browser local storage for previews</strong></div><p>Never place API keys in frontend code. Public launch requires secure accounts, compliant age assurance, moderation, reporting/takedown, rights and consent checks, secure storage, and approved payment providers.</p></section>}
       <footer>AURELUX AFTERDARK ENTERTAINMENT · PRIVATE DEVELOPMENT PREVIEW · 18+</footer>
     </main>
   </div>;

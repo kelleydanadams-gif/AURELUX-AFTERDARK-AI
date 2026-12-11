@@ -25,7 +25,7 @@ The following are not implemented and must not be represented as available:
 - Persistent multi-user database, backups, or secure media storage.
 - Verified age assurance or creator identity verification.
 - Moderation vendor integration, human review, reporting/takedown operations, or appeals workflow.
-- Image or video generation.
+- Video generation. Image generation has an optional Gemini API integration but is disabled by default to prevent unexpected charges.
 - Subscriptions, payments, tax handling, or creator payouts.
 - Production monitoring, security audit, and load/abuse testing.
 
@@ -81,9 +81,9 @@ Build an APK/AAB from Android Studio after reviewing current distribution rules.
 
 The server's basic prompt checks and in-memory rate limit are defense-in-depth only. They are not a moderation service, human review, or production abuse-prevention system.
 
-## Media generation and monetization
+## Image generation, video generation, and monetization
 
-Image/video generation and payments are intentionally disabled. Before enabling them, integrate providers whose current terms explicitly permit the intended use, then implement verified age assurance, moderation, consent/likeness and rights checks, reporting/takedown operations, secure storage, and payment-provider approval. Do not bypass provider restrictions.
+Text-to-image generation can be enabled with the Gemini Developer API, but is intentionally disabled by default because the supported image model is not included in Google's free API tier. To explicitly enable it, configure `IMAGE_GENERATION_ENABLED=true` and `IMAGE_MODEL=gemini-3.1-flash-lite-image` in the server environment. The existing `AI_API_KEY` is used server-side; never expose it in frontend code. Check current model pricing before enabling: https://ai.google.dev/gemini-api/docs/pricing. Video generation and payments remain disabled. Before enabling them, integrate providers whose current terms explicitly permit the intended use, then implement verified age assurance, moderation, consent/likeness and rights checks, reporting/takedown operations, secure storage, and payment-provider approval. Do not bypass provider restrictions.
 
 ## Costs
 

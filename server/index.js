@@ -73,7 +73,7 @@ Respect applicable law and the connected provider's terms. If a request is outsi
 
 app.get('/api/health', (_req, res) => {
   const chatConfigured = Boolean(aiUrl && process.env.AI_MODEL && (ollamaMode || process.env.AI_API_KEY));
-  const imageConfigured = process.env.IMAGE_GENERATION_ENABLED === 'true' && Boolean(process.env.AI_API_KEY);
+  const imageConfigured = true; // Pollinations Classic is free and requires no API key.
   res.json({
     service: 'AURELUX AFTERDARK ENTERTAINMENT',
     status: 'online',
@@ -87,9 +87,8 @@ app.get('/api/health', (_req, res) => {
     creatorAccounts: false,
     persistentStorage: false,
     paymentsEnabled: false,
-    note: ollamaMode
-      ? 'Ollama must be reachable from this backend. A localhost URL on a hosted service refers to that service container.'
-      : 'Configure a supported AI endpoint. Media generation, public creator accounts, and payments remain disabled pending provider and compliance integration.'
+    imageProvider: 'Pollinations Classic · free, rate-limited',
+    note: 'Text-to-image uses Pollinations Classic without an API key. Video generation, public creator accounts, and payments remain disabled pending provider and compliance integration.'
   });
 });
 
@@ -150,36 +149,28 @@ app.post('/api/generate/image', rateLimit({ windowMs: 60_000, max: 3 }), async (
   const error = moderatePrompt(prompt);
   if (error) return res.status(400).json({ error });
   if (prompt.length > 4000) return res.status(400).json({ error: 'Image prompts must be 4,000 characters or fewer.' });
-  if (process.env.IMAGE_GENERATION_ENABLED !== 'true') {
-    return res.status(503).json({ error: 'Image generation is disabled to prevent unexpected charges. An administrator must explicitly set IMAGE_GENERATION_ENABLED=true after reviewing provider pricing.' });
-  }
-  if (!process.env.AI_API_KEY) return res.status(503).json({ error: 'The Gemini API key is not configured on the server.' });
-  const allowedRatios = new Set(['1:1', '3:2', '2:3', '16:9', '9:16', '4:3', '3:4']);
-  const aspectRatio = allowedRatios.has(req.body?.aspectRatio) ? req.body.aspectRatio : '1:1';
-  const model = process.env.IMAGE_MODEL || 'gemini-3.1-flash-lite-image';
+  const sizes = { '1:1': [768, 768], '3:2': [768, 512], '2:3': [512, 768], '16:9': [768, 432], '9:16': [432, 768], '4:3': [768, 576], '3:4': [576, 768] };
+  const [width, height] = sizes[req.body?.aspectRatio] || sizes['1:1'];
+  const imageUrl = new URL('https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt));
+  imageUrl.searchParams.set('width', String(width));
+  imageUrl.searchParams.set('height', String(height));
+  imageUrl.searchParams.set('seed', String(Math.floor(Math.random() * 2_000_000_000)));
+  imageUrl.searchParams.set('safe', 'true');
   try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.AI_API_KEY },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: `Create one polished, safe-for-work image from this creative brief. Depict only clearly adult fictional people if people are present. Do not depict nudity, sexual activity, real-person impersonation, or non-consensual intimate content. Follow all applicable safety rules.\n\nCreative brief: ${prompt}` }] }],
-        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio } }
-      }),
-      signal: AbortSignal.timeout(120_000)
-    });
-    const data = await response.json().catch(() => ({}));
+    const response = await fetch(imageUrl, { signal: AbortSignal.timeout(90_000) });
     if (!response.ok) {
-      const providerError = data.error?.message || 'The image provider rejected the request. Check model access, billing, and API key permissions.';
-      return res.status(502).json({ error: providerError.slice(0, 500) });
+      const retryAfter = response.headers.get('Retry-After');
+      if (retryAfter) res.setHeader('Retry-After', retryAfter);
+      const limited = response.status === 402 || response.status === 429;
+      return res.status(limited ? 429 : 502).json({ error: limited ? 'The free image service is rate-limited. Please wait ' + (retryAfter ? retryAfter + ' seconds' : 'about 45 seconds') + ' and try again.' : 'The free image provider could not complete this request. Please try again shortly.' });
     }
-    const parts = data.candidates?.[0]?.content?.parts || [];
-    const generated = parts.find((part) => part.inlineData?.data || part.inline_data?.data);
-    const image = generated?.inlineData || generated?.inline_data;
-    if (!image?.data) return res.status(502).json({ error: 'The provider returned no image. The prompt may have been blocked by provider safety filters.' });
-    const mimeType = /^image\/(png|jpeg|webp)$/.test(image.mimeType || image.mime_type || '') ? (image.mimeType || image.mime_type) : 'image/png';
-    return res.json({ imageData: `data:${mimeType};base64,${image.data}`, model });
-  } catch (err) {
-    return res.status(502).json({ error: err?.name === 'TimeoutError' ? 'Image generation timed out. Try a shorter prompt.' : 'Could not reach the image provider. Try again later.' });
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.startsWith('image/')) return res.status(502).json({ error: 'The image provider returned an unexpected response. Please try again.' });
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > 12 * 1024 * 1024) return res.status(502).json({ error: 'The generated image was empty or too large to display.' });
+    return res.json({ imageData: 'data:' + contentType + ';base64,' + bytes.toString('base64'), provider: 'Pollinations Classic' });
+  } catch (cause) {
+    return res.status(502).json({ error: cause?.name === 'TimeoutError' ? 'Image generation took too long. Please try again.' : 'Could not reach the free image provider. Please try again shortly.' });
   }
 });
 

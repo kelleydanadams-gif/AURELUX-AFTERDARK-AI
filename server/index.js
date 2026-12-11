@@ -156,4 +156,8 @@ for (const kind of ['image', 'video']) {
 
 app.use(express.static(path.join(root, 'dist')));
 app.get('*', (_req, res) => res.sendFile(path.join(root, 'dist', 'index.html')));
-app.listen(port, () => console.log(`AURELUX AFTERDARK listening on ${port}`));
+if (!process.env.VERCEL) {
+  app.listen(port, () => console.log(`AURELUX AFTERDARK listening on ${port}`));
+}
+
+export default app;

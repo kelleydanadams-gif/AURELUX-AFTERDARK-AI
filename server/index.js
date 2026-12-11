@@ -73,15 +73,16 @@ Respect applicable law and the connected provider's terms. If a request is outsi
 
 app.get('/api/health', (_req, res) => {
   const chatConfigured = Boolean(aiUrl && process.env.AI_MODEL && (ollamaMode || process.env.AI_API_KEY));
+  const imageConfigured = process.env.IMAGE_GENERATION_ENABLED === 'true' && Boolean(process.env.AI_API_KEY);
   res.json({
     service: 'AURELUX AFTERDARK ENTERTAINMENT',
     status: 'online',
     agent: 'AURELUX AFTERDARK',
     provider,
     chatConfigured,
-    imageConfigured: false,
+    imageConfigured,
     videoConfigured: false,
-    mediaGenerationEnabled: false,
+    mediaGenerationEnabled: imageConfigured,
     ageAssurance: 'self-attestation-only',
     creatorAccounts: false,
     persistentStorage: false,
@@ -144,15 +145,49 @@ app.post('/api/chat', rateLimit({ windowMs: 60_000, max: 20 }), async (req, res)
   }
 });
 
-for (const kind of ['image', 'video']) {
-  app.post(`/api/generate/${kind}`, rateLimit({ windowMs: 60_000, max: 5 }), (req, res) => {
-    const error = moderatePrompt(req.body?.prompt);
-    if (error) return res.status(400).json({ error });
-    return res.status(503).json({
-      error: `${kind[0].toUpperCase() + kind.slice(1)} generation is not connected. It remains disabled until an approved provider, verified age assurance, moderation, consent, rights, reporting, and secure storage controls are integrated.`
+app.post('/api/generate/image', rateLimit({ windowMs: 60_000, max: 3 }), async (req, res) => {
+  const prompt = String(req.body?.prompt || '').trim();
+  const error = moderatePrompt(prompt);
+  if (error) return res.status(400).json({ error });
+  if (prompt.length > 4000) return res.status(400).json({ error: 'Image prompts must be 4,000 characters or fewer.' });
+  if (process.env.IMAGE_GENERATION_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'Image generation is disabled to prevent unexpected charges. An administrator must explicitly set IMAGE_GENERATION_ENABLED=true after reviewing provider pricing.' });
+  }
+  if (!process.env.AI_API_KEY) return res.status(503).json({ error: 'The Gemini API key is not configured on the server.' });
+  const allowedRatios = new Set(['1:1', '3:2', '2:3', '16:9', '9:16', '4:3', '3:4']);
+  const aspectRatio = allowedRatios.has(req.body?.aspectRatio) ? req.body.aspectRatio : '1:1';
+  const model = process.env.IMAGE_MODEL || 'gemini-3.1-flash-lite-image';
+  try {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.AI_API_KEY },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: `Create one polished, safe-for-work image from this creative brief. Depict only clearly adult fictional people if people are present. Do not depict nudity, sexual activity, real-person impersonation, or non-consensual intimate content. Follow all applicable safety rules.\n\nCreative brief: ${prompt}` }] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio } }
+      }),
+      signal: AbortSignal.timeout(120_000)
     });
-  });
-}
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const providerError = data.error?.message || 'The image provider rejected the request. Check model access, billing, and API key permissions.';
+      return res.status(502).json({ error: providerError.slice(0, 500) });
+    }
+    const parts = data.candidates?.[0]?.content?.parts || [];
+    const generated = parts.find((part) => part.inlineData?.data || part.inline_data?.data);
+    const image = generated?.inlineData || generated?.inline_data;
+    if (!image?.data) return res.status(502).json({ error: 'The provider returned no image. The prompt may have been blocked by provider safety filters.' });
+    const mimeType = /^image\/(png|jpeg|webp)$/.test(image.mimeType || image.mime_type || '') ? (image.mimeType || image.mime_type) : 'image/png';
+    return res.json({ imageData: `data:${mimeType};base64,${image.data}`, model });
+  } catch (err) {
+    return res.status(502).json({ error: err?.name === 'TimeoutError' ? 'Image generation timed out. Try a shorter prompt.' : 'Could not reach the image provider. Try again later.' });
+  }
+});
+
+app.post('/api/generate/video', rateLimit({ windowMs: 60_000, max: 5 }), (req, res) => {
+  const error = moderatePrompt(req.body?.prompt);
+  if (error) return res.status(400).json({ error });
+  return res.status(503).json({ error: 'Video generation is not connected. It remains disabled until a video provider and required safety controls are integrated.' });
+});
 
 app.use(express.static(path.join(root, 'dist')));
 app.get('*', (_req, res) => res.sendFile(path.join(root, 'dist', 'index.html')));
